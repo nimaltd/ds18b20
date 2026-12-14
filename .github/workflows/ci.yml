@@ -1,0 +1,60 @@
+name: CI
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  test:
+    name: Host unit tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      # The same command a developer runs locally. One definition of "run the
+      # tests", so CI and a workstation cannot drift apart.
+      - name: Build and test
+        run: python3 test/run_tests.py
+
+  arm-build:
+    name: Cross compile for Cortex-M
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      # ds18b20 talks through ow and waits through osal, so it is built here
+      # against the real ones, from their default branches, which is also what
+      # the installer fetches.
+      - name: Fetch ow
+        uses: actions/checkout@v7
+        with:
+          repository: nimaltd/ow
+          path: ow
+
+      - name: Fetch osal
+        uses: actions/checkout@v7
+        with:
+          repository: nimaltd/osal
+          path: osal
+
+      # Third party action, pinned to the v1.13.0 commit rather than the tag, so
+      # the code that runs here cannot change without this line changing.
+      - name: Install arm-none-eabi-gcc
+        uses: carlosperate/arm-none-eabi-gcc-action@98c40e51546516419841748d3210c290df0d2c6c
+
+      # Proves the library builds for the targets it is written for. ow's test
+      # stub stands in for the application's main.h, and osal's own stubs for
+      # the RTOS headers. Defining the include guard of osal_config.h skips it,
+      # and the RTOS is given on the command line instead.
+      - name: Compile
+        run: |
+          flags="-mthumb -std=c11 -Wall -Wextra -Wpedantic -Werror -Wundef -Os"
+          include="-Iow/test/stub -Iow/src -Iosal/src -Iosal/test/stub"
+          for cpu in cortex-m0plus cortex-m4 cortex-m7 cortex-m33; do
+            for rtos in NONE CMSIS_V1 CMSIS_V2 THREADX; do
+              arm-none-eabi-gcc -c src/ds18b20.c -o /tmp/ds18b20.o $include $flags -mcpu=$cpu \
+                -DOSAL_CONFIG_H -DOSAL_RTOS=OSAL_RTOS_$rtos
+            done
+          done

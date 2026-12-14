@@ -1,0 +1,57 @@
+# Read by libNIMA. See https://github.com/nimaltd/libNIMA
+#
+# The version is written here only. libNIMA makes src/ds18b20_version.h from it on
+# every install. The copy in the repository is for those who use the code without
+# libNIMA, and --lint says when the two differ.
+
+name: ds18b20
+version: 3.0.0
+version_header: src/ds18b20_version.h
+description: DS18B20 temperature sensors, one or many on a 1-Wire bus, on the STM32 HAL
+repository: https://github.com/nimaltd/ds18b20
+license: Apache-2.0
+
+# The projects it is installed into: STM32, made by CubeMX.
+platform: stm32
+
+# What this library is.
+# kind:     driver, middleware, rtos, protocol, filesystem, utility, bsp
+# category: sensor, storage, display, communication, wireless, rtos, timing,
+#           power, input, math, system
+kind: driver
+category: sensor
+
+# Capabilities this library gives other libraries. An RTOS would say [rtos].
+provides: []
+
+# What the project has to offer before this library works.
+requires:
+  libnima: 1.5.0       # the oldest libNIMA that reads this file
+  libraries:
+    - nimaltd/ow >= 2.0.0     # the 1-Wire bus, and the timer that clocks it
+    - nimaltd/osal >= 1.1.0   # the mutex and the wait, bare metal or RTOS
+  peripherals: []             # the bus's timer and pin are ow's to ask for
+
+stm32:
+  requires:
+    hal: true           # the tick, and what ow needs of it
+    cmsis: false
+    rtos: optional      # none, or FreeRTOS or ThreadX, set in osal_config.h
+    hal_modules: []     # none of its own
+    c_standard: c11
+
+# Every file keeps the path it has here, so src/ lands in the user's project
+# just as it sits.
+
+# There is no configuration file: ds18b20 has no settings.
+headers:
+  - src/ds18b20.h
+sources:
+  - src/ds18b20.c
+
+# Copied as they are, alongside the code.
+extras:
+  - LICENSE.md
+  - NOTICE
+  - README.md
+  - CHANGELOG.md
