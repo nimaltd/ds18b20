@@ -26,6 +26,11 @@ version 2".
 - The bus is your own `ow_t`, so other 1-Wire devices may share it.
 - Temperatures are rounded to the nearest hundredth. They were cut off.
 - The licence is Apache 2.0. It was GPL or commercial.
+- **The `CMakeLists.txt` at the top is for your project only**, an INTERFACE
+  target like the one libnima writes, so `add_subdirectory()` and one
+  `target_link_libraries()` are enough. Delete the two
+  `target_link_libraries(... PRIVATE stm32cubemx)` lines, for ow and ds18b20,
+  the README asked for before. The host tests moved to a CMake project of their own, in `test/`.
 
 ### Added
 
