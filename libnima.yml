@@ -28,7 +28,9 @@ provides: []
 requires:
   libnima: 1.5.0       # the oldest libNIMA that reads this file
   libraries:
-    - nimaltd/ow >= 2.0.0     # the 1-Wire bus, and the timer that clocks it
+    - source: nimaltd/one-wire  # the 1-Wire bus, and the timer that clocks it
+      name: ow                  # the library is ow, its repository one-wire
+      minimum: 2.0.0
     - nimaltd/osal >= 1.1.0   # the mutex and the wait, bare metal or RTOS
   peripherals: []             # the bus's timer and pin are ow's to ask for
 

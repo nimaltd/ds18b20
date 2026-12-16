@@ -5,7 +5,7 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ## [3.0.0] - 2026-12-14
 
-Written anew, on top of [ow](https://github.com/nimaltd/ow) 2. The
+Written anew, on top of [ow](https://github.com/nimaltd/one-wire) 2. The
 [README](README.md) lists every old call with its new one, under "Coming from
 version 2".
 

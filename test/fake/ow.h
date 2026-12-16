@@ -1,6 +1,6 @@
 /**
  * @file        ow.h
- * @brief       Host fake standing in for nimaltd/ow, with sensors on it that the tests make up.
+ * @brief       Host fake standing in for nimaltd/one-wire, with sensors on it that the tests make up.
  *
  * @author      Nima Askari (NimaLTD)
  * @website     https://nimaltd.com
@@ -13,9 +13,10 @@
  *
  * @note        This file exists only so the library can be tested on a PC. It
  *              is not part of the shipped library: a real build uses ow.h
- *              from nimaltd/ow. The calls, types and error values match it, and
- *              the functions are implemented by the tests, which play the bus
- *              and the sensors on it. ow's own tests cover the real ones.
+ *              from nimaltd/one-wire. The calls, types and error values
+ *              match it, and the functions are implemented by the tests,
+ *              which play the bus and the sensors on it. ow's own tests
+ *              cover the real ones.
  */
 
 #ifndef OW_H

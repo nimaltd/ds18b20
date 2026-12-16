@@ -30,7 +30,7 @@ jobs:
       - name: Fetch ow
         uses: actions/checkout@v7
         with:
-          repository: nimaltd/ow
+          repository: nimaltd/one-wire
           path: ow
 
       - name: Fetch osal

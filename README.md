@@ -28,7 +28,7 @@ One sensor or many on one pin, read with one call, and every temperature checked
   and 0.8 at 12
 - No configuration file. There is nothing to set
 - Small: 1.5 KB of flash and 40 bytes of RAM, 12 more for each sensor, next to
-  [ow](https://github.com/nimaltd/ow), which takes 2.2 KB and 92 bytes
+  [ow](https://github.com/nimaltd/one-wire), which takes 2.2 KB and 92 bytes
 - Unit tested on every commit, and run on a real DS18B20
 
 ---
@@ -58,7 +58,7 @@ Then, from the root of your STM32 project:
 libnima nimaltd/ds18b20
 ```
 
-ds18b20 talks to the bus through [ow](https://github.com/nimaltd/ow), and waits and locks through [osal](https://github.com/nimaltd/osal), so libNIMA puts those two in first, and asks for their folders like any library. One that is in your project already is kept, and nothing is asked.
+ds18b20 talks to the bus through [ow](https://github.com/nimaltd/one-wire), and waits and locks through [osal](https://github.com/nimaltd/osal), so libNIMA puts those two in first, and asks for their folders like any library. One that is in your project already is kept, and nothing is asked.
 
 ### From a downloaded zip
 
@@ -68,7 +68,7 @@ Downloaded this repository with **Code**, **Download ZIP**? Give libNIMA the zip
 libnima D:/Downloads/ds18b20-main.zip
 ```
 
-Only the files the library needs are copied into your project, and the zip is left alone. An unpacked folder works the same way. On a machine with no internet, give it the other two as well, so it does not try to fetch them: `libnima D:/Downloads/ds18b20-main.zip D:/Downloads/ow-main.zip D:/Downloads/osal-main.zip`. [libNIMA's README](https://github.com/nimaltd/libNIMA#using-it) has every option, and how to install on a machine with no internet at all.
+Only the files the library needs are copied into your project, and the zip is left alone. An unpacked folder works the same way. On a machine with no internet, give it the other two as well, so it does not try to fetch them: `libnima D:/Downloads/ds18b20-main.zip D:/Downloads/one-wire-main.zip D:/Downloads/osal-main.zip`. [libNIMA's README](https://github.com/nimaltd/libNIMA#using-it) has every option, and how to install on a machine with no internet at all.
 
 ### Updating, and pinning a version
 
@@ -84,7 +84,7 @@ libnima nimaltd/ds18b20 --ref 1eda921
 
 1. Copy `src/ds18b20.h` and `src/ds18b20_version.h` into your project's `Core/Inc`
 2. Copy `src/ds18b20.c` into your project's `Core/Src`
-3. Do the same with the three files in the `src` folder of [ow](https://github.com/nimaltd/ow)
+3. Do the same with the three files in the `src` folder of [ow](https://github.com/nimaltd/one-wire)
 4. Copy every header in the `src` folder of [osal](https://github.com/nimaltd/osal) into `Core/Inc`
 
 ### Or add the whole repository to a CMake build
@@ -120,7 +120,7 @@ In CubeMX the bus takes one open drain pin and one timer that counts microsecond
 2. A timer: clock source **Internal Clock**, the prescaler at the timer's clock in MHz minus 1, so `48-1` for 48 MHz, and its update interrupt enabled
 3. In your code, hand the interrupt on to ow, as in the example below
 
-[ow's README](https://github.com/nimaltd/ow#-cubemx-setup) has the details, and a bus with two pins for an isolator.
+[ow's README](https://github.com/nimaltd/one-wire#-cubemx-setup) has the details, and a bus with two pins for an isolator.
 
 ---
 
@@ -248,7 +248,7 @@ while (1)
 
 It does not matter how often you call `ds18b20_process()`. A late call only makes the job end later. Until it has ended, every other call on that handle gets `DS18B20_ERR_BUSY`.
 
-The bus itself is free while the sensors measure, so the same loop can use other devices on it with ow's own calls. One of them may get `OW_ERR_BUSY`, when a sensor is being read, and has to be tried again. [ow's README](https://github.com/nimaltd/ow#jobs-the-_nb-calls) shows how. The other way round, the job waits up to a second for a device that has the bus.
+The bus itself is free while the sensors measure, so the same loop can use other devices on it with ow's own calls. One of them may get `OW_ERR_BUSY`, when a sensor is being read, and has to be tried again. [ow's README](https://github.com/nimaltd/one-wire#jobs-the-_nb-calls) shows how. The other way round, the job waits up to a second for a device that has the bus.
 
 ### Resolution
 
@@ -354,7 +354,7 @@ ctest --test-dir test/build --output-on-failure
 
 ## ⬆️ Coming from version 2
 
-Move [ow to version 2](https://github.com/nimaltd/ow#%EF%B8%8F-coming-from-version-1) at the same time. The bus is set up by `ow_init()` now, and the timer's interrupt goes to `ow_irq()`.
+Move [ow to version 2](https://github.com/nimaltd/one-wire#%EF%B8%8F-coming-from-version-1) at the same time. The bus is set up by `ow_init()` now, and the timer's interrupt goes to `ow_irq()`.
 
 | Was | Is now |
 |---|---|
@@ -384,7 +384,7 @@ Two faults of version 2 may have shaped your code: with the cable out it read 0.
 
 **`DS18B20_ERR_CRC` now and then.** Long cables and a pull up that is too weak for them. Try 2.2k.
 
-**`DS18B20_ERR_TIMEOUT`.** The timer's interrupt does not reach `ow_irq()`. [ow's README](https://github.com/nimaltd/ow#%EF%B8%8F-troubleshooting) says what to check.
+**`DS18B20_ERR_TIMEOUT`.** The timer's interrupt does not reach `ow_irq()`. [ow's README](https://github.com/nimaltd/one-wire#%EF%B8%8F-troubleshooting) says what to check.
 
 **The temperature is a little high.** A sensor that measures without a pause warms itself, and one soldered next to the MCU or a regulator is warmed by them. Measure less often, or give it some distance.
 

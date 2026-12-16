@@ -13,7 +13,7 @@ error value you got back, and the smallest piece of code that shows the problem.
 If the temperature is wrong, add the nine bytes in `handle.pad`. A failing test is
 even better, see below.
 
-What happens on the line itself is [ow's](https://github.com/nimaltd/ow), so a bug
+What happens on the line itself is [ow's](https://github.com/nimaltd/one-wire), so a bug
 in a pulse belongs there.
 
 ## Making a change
