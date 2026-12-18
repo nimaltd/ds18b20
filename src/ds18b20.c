@@ -72,7 +72,8 @@
 #define DS18B20_POWER_UP_TEMP   0x0550U
 #define DS18B20_POWER_UP_REST   0x0CU
 
-/* How long a job goes on asking for a bus that another job has, in milliseconds. */
+/* How long a measurement goes on asking for a bus that another device's job has, in
+   milliseconds. */
 #define DS18B20_BUS_MS          1000U
 
 /*
@@ -83,11 +84,11 @@
 
 /*****************************************************************************************************/
 /**
- * @brief What ds18b20_process() does next.
+ * @brief Where the measurement is.
  */
 typedef enum
 {
-    DS18B20_STEP_IDLE    = 0, /**< Nothing: no job.                                       */
+    DS18B20_STEP_IDLE    = 0, /**< Nothing: no measurement.                               */
     DS18B20_STEP_CONVERT = 1, /**< Waits for the convert command to go out.               */
     DS18B20_STEP_ASK     = 2, /**< Reads the next sensor once its conversion is over.     */
     DS18B20_STEP_READ    = 3, /**< Waits for that sensor's answer.                        */
@@ -104,6 +105,7 @@ static ds18b20_err_t   ds18b20_find(ds18b20_t *handle);
 static ds18b20_err_t   ds18b20_set_one(ds18b20_t *handle, ds18b20_sensor_t *sensor, uint8_t bits);
 static ds18b20_err_t   ds18b20_measure_all(ds18b20_t *handle);
 static ds18b20_err_t   ds18b20_start(ds18b20_t *handle);
+static void            ds18b20_step(ds18b20_t *handle);
 static ds18b20_err_t   ds18b20_plan(ds18b20_t *handle);
 static uint32_t        ds18b20_convert_ms(const ds18b20_t *handle);
 static const ow_rom_t *ds18b20_rom(const ds18b20_sensor_t *sensor);
@@ -200,8 +202,8 @@ ds18b20_err_t ds18b20_search(ds18b20_t *handle)
             break;
         }
 
-        /* No break from here on: the mutex is held. A job that runs has the
-           handle, also while nobody has the mutex. */
+        /* No break from here on: the mutex is held. A measurement under way
+           has the handle, also while nobody has the mutex. */
         err = DS18B20_ERR_BUSY;
 
         if (handle->step == (uint8_t)DS18B20_STEP_IDLE)
@@ -249,8 +251,8 @@ ds18b20_err_t ds18b20_set_resolution(ds18b20_t *handle, uint8_t bits)
             break;
         }
 
-        /* No break from here on: the mutex is held. A job that runs has the
-           handle, also while nobody has the mutex. */
+        /* No break from here on: the mutex is held. A measurement under way
+           has the handle, also while nobody has the mutex. */
         err = DS18B20_ERR_BUSY;
 
         if (handle->step == (uint8_t)DS18B20_STEP_IDLE)
@@ -308,8 +310,8 @@ ds18b20_err_t ds18b20_measure(ds18b20_t *handle)
             break;
         }
 
-        /* No break from here on: the mutex is held. A job that runs has the
-           handle, also while nobody has the mutex. */
+        /* No break from here on: the mutex is held. A measurement under way
+           has the handle, also while nobody has the mutex. */
         err = DS18B20_ERR_BUSY;
 
         if (handle->step == (uint8_t)DS18B20_STEP_IDLE)
@@ -326,15 +328,16 @@ ds18b20_err_t ds18b20_measure(ds18b20_t *handle)
 
 /*****************************************************************************************************/
 /**
- * @brief ds18b20_measure() as a job. Returns at once, and ds18b20_process() does the rest.
+ * @brief Measure a step at a time. Call it on every pass of the loop. Not from an interrupt.
  *
  * @param[in,out] handle  Handle from ds18b20_init().
- * @return DS18B20_ERR_NONE once started, or the DS18B20_ERR_ value that says what went wrong.
+ * @return DS18B20_ERR_BUSY while the measurement goes on, then DS18B20_ERR_NONE when every
+ *         temperature is new, or the DS18B20_ERR_ value of the first sensor that failed. The
+ *         call after that starts the next one.
  */
 ds18b20_err_t ds18b20_measure_nb(ds18b20_t *handle)
 {
-    ds18b20_err_t err  = DS18B20_ERR_INVALID;
-    osal_err_t    lock = OSAL_ERR_NONE;
+    ds18b20_err_t err = DS18B20_ERR_INVALID;
 
     assert_param(handle != NULL);
 
@@ -343,118 +346,29 @@ ds18b20_err_t ds18b20_measure_nb(ds18b20_t *handle)
     {
         if (handle->bus == NULL)
         {
-            /* ds18b20_wait() reports it too. */
-            handle->result = err;
             break;
         }
 
-        /* Tried once, with no wait, and held only to start: from then on the
-           step keeps the others out. */
-        lock = osal_mutex_lock(&handle->mutex, 0U);
-
-        if (lock == OSAL_ERR_TIMEOUT)
-        {
-            /* Another thread measures. */
-            err = DS18B20_ERR_BUSY;
-            break;
-        }
-
-        if (lock != OSAL_ERR_NONE)
-        {
-            err            = DS18B20_ERR_MUTEX;
-            handle->result = err;
-            break;
-        }
-
-        /* No break from here on: the mutex is held. A job that runs has the
-           handle, also while nobody has the mutex, and the result is its own. */
-        err = DS18B20_ERR_BUSY;
-
+        /* A call with no measurement under way starts one. */
         if (handle->step == (uint8_t)DS18B20_STEP_IDLE)
         {
-            err            = ds18b20_start(handle);
-            handle->result = err;
+            err = ds18b20_start(handle);
+
+            if (err != DS18B20_ERR_NONE)
+            {
+                break;
+            }
         }
 
-        osal_mutex_unlock(&handle->mutex);
+        /* Nothing is lost when it is called late: the sensors keep what they
+           measured. */
+        ds18b20_step(handle);
+
+        err = (handle->step == (uint8_t)DS18B20_STEP_IDLE) ? handle->result : DS18B20_ERR_BUSY;
     }
     while (false);
 
     return err;
-}
-
-/*****************************************************************************************************/
-/**
- * @brief Move the job on and say whether it still runs. Returns at once. Not from an interrupt.
- *
- * Nothing is lost when it is called late: the sensors keep what they measured.
- *
- * @param[in,out] handle  Handle from ds18b20_init().
- * @return true while the job runs, false once it has ended or when none runs.
- */
-bool ds18b20_process(ds18b20_t *handle)
-{
-    assert_param(handle != NULL);
-
-    switch ((ds18b20_step_t)handle->step)
-    {
-        case DS18B20_STEP_CONVERT:
-            if (!ow_process(handle->bus))
-            {
-                ds18b20_err_t err = (ds18b20_err_t)ow_wait(handle->bus);
-
-                if (err == DS18B20_ERR_NONE)
-                {
-                    handle->start = HAL_GetTick();
-                    handle->at    = 0U;
-                    handle->step  = (uint8_t)DS18B20_STEP_ASK;
-                }
-                else
-                {
-                    ds18b20_fail_all(handle, err);
-                    handle->result = err;
-                    handle->step   = (uint8_t)DS18B20_STEP_IDLE;
-                }
-            }
-            break;
-
-        case DS18B20_STEP_ASK:
-            ds18b20_ask(handle);
-            break;
-
-        case DS18B20_STEP_READ:
-            if (!ow_process(handle->bus))
-            {
-                ds18b20_next(handle, (ds18b20_err_t)ow_wait(handle->bus));
-            }
-            break;
-
-        case DS18B20_STEP_IDLE:
-        default:
-            /* No job. */
-            break;
-    }
-
-    return (handle->step != (uint8_t)DS18B20_STEP_IDLE);
-}
-
-/*****************************************************************************************************/
-/**
- * @brief Wait until the job has ended, and say how it ended. Not from an interrupt.
- *
- * @param[in,out] handle  Handle from ds18b20_init().
- * @return How the last job ended, as ds18b20_measure() would have returned it.
- */
-ds18b20_err_t ds18b20_wait(ds18b20_t *handle)
-{
-    assert_param(handle != NULL);
-
-    while (ds18b20_process(handle))
-    {
-        osal_pause();
-    }
-
-    return handle->result;
 }
 
 /*****************************************************************************************************/
@@ -481,7 +395,7 @@ int16_t ds18b20_to_fahrenheit(int16_t celsius)
 /**
  * @brief Find the sensors on the bus and fill the array with them.
  *
- * @param[in,out] handle  Handle with its mutex held and no job.
+ * @param[in,out] handle  Handle with its mutex held and no measurement under way.
  * @return What ds18b20_search() returns.
  */
 static ds18b20_err_t ds18b20_find(ds18b20_t *handle)
@@ -526,7 +440,7 @@ static ds18b20_err_t ds18b20_find(ds18b20_t *handle)
 /**
  * @brief Give one sensor a resolution.
  *
- * @param[in,out] handle  Handle with its mutex held and no job.
+ * @param[in,out] handle  Handle with its mutex held and no measurement under way.
  * @param[in,out] sensor  The sensor.
  * @param[in]     bits    9 to 12.
  * @return DS18B20_ERR_NONE once it has it, or the DS18B20_ERR_ value that says what went wrong.
@@ -572,7 +486,7 @@ static ds18b20_err_t ds18b20_set_one(ds18b20_t *handle, ds18b20_sensor_t *sensor
 /**
  * @brief Have every sensor measure, wait, and read them all.
  *
- * @param[in,out] handle  Handle with its mutex held and no job.
+ * @param[in,out] handle  Handle with its mutex held and no measurement under way.
  * @return What ds18b20_measure() returns.
  */
 static ds18b20_err_t ds18b20_measure_all(ds18b20_t *handle)
@@ -615,31 +529,109 @@ static ds18b20_err_t ds18b20_measure_all(ds18b20_t *handle)
 
 /*****************************************************************************************************/
 /**
- * @brief Start a job: send the convert command, and leave the rest to ds18b20_process().
+ * @brief Start a measurement: send the convert command. ds18b20_step() does the rest.
  *
- * @param[in,out] handle  Handle with its mutex held and no job.
- * @return DS18B20_ERR_NONE once started, or the DS18B20_ERR_ value that says what went wrong.
+ * @param[in,out] handle  Handle from ds18b20_init(), with no measurement under way.
+ * @return DS18B20_ERR_NONE once started, or the DS18B20_ERR_ value that says why not.
  */
 static ds18b20_err_t ds18b20_start(ds18b20_t *handle)
 {
-    ds18b20_err_t err = ds18b20_plan(handle);
+    ds18b20_err_t err  = DS18B20_ERR_BUSY;
+    /* Tried once, with no wait, and held only to start: from then on the step
+       keeps the others out. */
+    osal_err_t    lock = osal_mutex_lock(&handle->mutex, 0U);
 
-    if (err == DS18B20_ERR_NONE)
+    if (lock == OSAL_ERR_TIMEOUT)
     {
-        /* With no ROM code it is for every sensor at once. */
-        err = (ds18b20_err_t)ow_xfer_nb(handle->bus, NULL, DS18B20_CONVERT, NULL, 0U, NULL, 0U);
+        /* Another thread measures, and has the handle until it is done. */
     }
-
-    if (err == DS18B20_ERR_NONE)
+    else if (lock != OSAL_ERR_NONE)
     {
-        handle->step = (uint8_t)DS18B20_STEP_CONVERT;
+        err            = DS18B20_ERR_MUTEX;
+        handle->result = err;
     }
     else
     {
-        ds18b20_fail_all(handle, err);
+        /* Another thread may have started one since the step was looked at. */
+        if (handle->step == (uint8_t)DS18B20_STEP_IDLE)
+        {
+            err = ds18b20_plan(handle);
+
+            if (err == DS18B20_ERR_NONE)
+            {
+                /* With no ROM code it is for every sensor at once. */
+                err = (ds18b20_err_t)ow_xfer_nb(handle->bus, NULL, DS18B20_CONVERT, NULL, 0U, NULL, 0U);
+            }
+
+            if (err == DS18B20_ERR_NONE)
+            {
+                handle->step = (uint8_t)DS18B20_STEP_CONVERT;
+            }
+            else
+            {
+                ds18b20_fail_all(handle, err);
+            }
+
+            handle->result = err;
+        }
+
+        osal_mutex_unlock(&handle->mutex);
     }
 
     return err;
+}
+
+/*****************************************************************************************************/
+/**
+ * @brief Move the measurement on as far as the time and the bus allow. Returns at once.
+ *
+ * @param[in,out] handle  Handle from ds18b20_init(), with a measurement under way.
+ */
+static void ds18b20_step(ds18b20_t *handle)
+{
+    ds18b20_err_t err;
+
+    switch ((ds18b20_step_t)handle->step)
+    {
+        case DS18B20_STEP_CONVERT:
+            err = (ds18b20_err_t)ow_process(handle->bus);
+
+            if (err == DS18B20_ERR_NONE)
+            {
+                handle->start = HAL_GetTick();
+                handle->at    = 0U;
+                handle->step  = (uint8_t)DS18B20_STEP_ASK;
+            }
+            else if (err != DS18B20_ERR_BUSY)
+            {
+                ds18b20_fail_all(handle, err);
+                handle->result = err;
+                handle->step   = (uint8_t)DS18B20_STEP_IDLE;
+            }
+            else
+            {
+                /* The convert command is still on its way. */
+            }
+            break;
+
+        case DS18B20_STEP_ASK:
+            ds18b20_ask(handle);
+            break;
+
+        case DS18B20_STEP_READ:
+            err = (ds18b20_err_t)ow_process(handle->bus);
+
+            if (err != DS18B20_ERR_BUSY)
+            {
+                ds18b20_next(handle, err);
+            }
+            break;
+
+        case DS18B20_STEP_IDLE:
+        default:
+            /* No measurement. */
+            break;
+    }
 }
 
 /*****************************************************************************************************/
@@ -805,7 +797,7 @@ static void ds18b20_fail_all(ds18b20_t *handle, ds18b20_err_t err)
 /**
  * @brief Read the next sensor once its conversion is over and the bus is free.
  *
- * @param[in,out] handle  Handle with a job whose sensors convert or have converted.
+ * @param[in,out] handle  Handle whose sensors convert or have converted.
  */
 static void ds18b20_ask(ds18b20_t *handle)
 {
@@ -836,9 +828,9 @@ static void ds18b20_ask(ds18b20_t *handle)
 
 /*****************************************************************************************************/
 /**
- * @brief Take what the sensor the job is at answered, and go on to the next or end the job.
+ * @brief Take what the sensor the measurement is at answered, and go on to the next or end.
  *
- * @param[in,out] handle  Handle with a job.
+ * @param[in,out] handle  Handle with a measurement under way.
  * @param[in]     err     How the transfer went.
  */
 static void ds18b20_next(ds18b20_t *handle, ds18b20_err_t err)
@@ -852,7 +844,7 @@ static void ds18b20_next(ds18b20_t *handle, ds18b20_err_t err)
 
     err = ds18b20_take(handle, &handle->sensors[handle->at], err);
 
-    /* The job ends with the error of the first sensor that failed. */
+    /* It ends with the error of the first sensor that failed. */
     if (handle->result == DS18B20_ERR_NONE)
     {
         handle->result = err;

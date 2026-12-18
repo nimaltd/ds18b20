@@ -13,7 +13,7 @@ One sensor or many on one pin, read with one call, and every temperature checked
 ## ✨ What you get
 
 - `ds18b20_measure()` has every sensor on the bus measure, waits, and reads them
-  all. `ds18b20_measure_nb()` does it in the background of your main loop
+  all. `ds18b20_measure_nb()` does it a step at a time, called on every pass of your main loop
 - One sensor needs no search and no ROM code, and can be swapped for another while
   the program runs
 - Many sensors on one pin measure at the same time, so ten of them take 0.9 seconds
@@ -222,33 +222,28 @@ ds18b20_init(&thermo, &bus, sensors, 2);
 
 ### Without waiting
 
-`ds18b20_measure()` takes up to 0.8 seconds, most of it the sensors' own work. `ds18b20_measure_nb()` starts the same thing and returns at once, and `ds18b20_process()` moves it on from your main loop:
+`ds18b20_measure()` takes up to 0.8 seconds, most of it the sensors' own work. `ds18b20_measure_nb()` does the same a step at a time and returns at once. Call it on every pass of your main loop:
 
 ```c
-ds18b20_measure_nb(&thermo);
-
 while (1)
 {
-    if (!ds18b20_process(&thermo))
-    {
-        if (ds18b20_wait(&thermo) == DS18B20_ERR_NONE)
-        {
-            show(sensor.temperature);
-        }
+    ds18b20_err_t err = ds18b20_measure_nb(&thermo);
 
-        ds18b20_measure_nb(&thermo);
+    if (err == DS18B20_ERR_NONE)
+    {
+        show(sensor.temperature);
     }
 
     /* The rest of your program. */
 }
 ```
 
-- `ds18b20_process()` returns at once: `true` while the job runs, `false` once it has ended
-- `ds18b20_wait()` waits until it has ended, and returns how it ended. Called once `ds18b20_process()` has said `false`, it returns at once
+- `DS18B20_ERR_BUSY` while the measurement goes on, then `DS18B20_ERR_NONE` when every temperature is new, or the error of the first sensor that failed. Each sensor's `err` says its own
+- The call after that starts the next measurement. So the loop above measures about every 0.8 seconds at 12 bits
 
-It does not matter how often you call `ds18b20_process()`. A late call only makes the job end later. Until it has ended, every other call on that handle gets `DS18B20_ERR_BUSY`.
+It does not matter how often you call it. A late call only makes the measurement end later. While one goes on, every other call on that handle gets `DS18B20_ERR_BUSY`.
 
-The bus itself is free while the sensors measure, so the same loop can use other devices on it with ow's own calls. One of them may get `OW_ERR_BUSY`, when a sensor is being read, and has to be tried again. [ow's README](https://github.com/nimaltd/one-wire#jobs-the-_nb-calls) shows how. The other way round, the job waits up to a second for a device that has the bus.
+The bus itself is free while the sensors measure, so the same loop can use other devices on it with ow's own calls. One of them may get `OW_ERR_BUSY`, when a sensor is being read, and has to be tried again. [ow's README](https://github.com/nimaltd/one-wire#jobs-the-_nb-calls) shows how. The other way round, the measurement waits up to a second for a device that has the bus. If that is not enough it ends with `DS18B20_ERR_BUSY` for the sensors it could not read, and the next call starts again.
 
 ### Resolution
 
@@ -284,7 +279,7 @@ Set `OSAL_RTOS` in your `osal_config.h`:
 
 Read the temperatures in the thread that measured, and hand them on from there. Another thread that looks into the array may find a new temperature next to an old error.
 
-Start the RTOS first. With one set, call every function from a thread, `ds18b20_init()` included, and never from `main()` before the kernel starts. A job belongs to the thread that started it, so ask `ds18b20_process()` and `ds18b20_wait()` from there. While it runs, another thread that uses the bus may get `OW_ERR_BUSY`.
+Start the RTOS first. With one set, call every function from a thread, `ds18b20_init()` included, and never from `main()` before the kernel starts. A measurement started with `ds18b20_measure_nb()` belongs to the thread that started it, so call it from there only. While it runs, another thread that uses the bus may get `OW_ERR_BUSY`.
 
 ---
 
@@ -296,9 +291,7 @@ Start the RTOS first. With one set, call every function from a thread, `ds18b20_
 | `ds18b20_err_t ds18b20_search(ds18b20_t *handle)` | Find the sensors and fill the array. `handle->count` says how many |
 | `ds18b20_err_t ds18b20_set_resolution(ds18b20_t *handle, uint8_t bits)` | Give every sensor 9 to 12 bits |
 | `ds18b20_err_t ds18b20_measure(ds18b20_t *handle)` | Have every sensor measure, and read them all |
-| `ds18b20_err_t ds18b20_measure_nb(ds18b20_t *handle)` | The same as a job: start it and return at once |
-| `bool ds18b20_process(ds18b20_t *handle)` | Move the job on. `true` while it runs. Returns at once |
-| `ds18b20_err_t ds18b20_wait(ds18b20_t *handle)` | Wait until the job has ended, and return how it ended |
+| `ds18b20_err_t ds18b20_measure_nb(ds18b20_t *handle)` | The same a step at a time: `DS18B20_ERR_BUSY` until done. Returns at once |
 | `int16_t ds18b20_to_fahrenheit(int16_t celsius)` | Hundredths of a degree Celsius to Fahrenheit |
 
 What each `ds18b20_sensor_t` holds:
@@ -312,7 +305,7 @@ What each `ds18b20_sensor_t` holds:
 
 | Error | Means |
 |---|---|
-| `DS18B20_ERR_NONE` | Done, or from `ds18b20_measure_nb()`, started |
+| `DS18B20_ERR_NONE` | Done |
 | `DS18B20_ERR_INVALID` | A handle or a bus that is not set up, or a resolution that does not exist |
 | `DS18B20_ERR_BUS` | The line is low when it should be high: shorted, or no pull up |
 | `DS18B20_ERR_NO_DEVICE` | No sensor on the bus, or this one is gone |
@@ -320,7 +313,7 @@ What each `ds18b20_sensor_t` holds:
 | `DS18B20_ERR_FULL` | More sensors than the array has room for. It holds the first ones |
 | `DS18B20_ERR_TIMEOUT` | The bus timer's interrupt does not come |
 | `DS18B20_ERR_MUTEX` | The RTOS could not create the mutex, usually a heap that is too small, or refused it, as from an interrupt |
-| `DS18B20_ERR_BUSY` | A `_nb` job still runs, on this handle or on the bus |
+| `DS18B20_ERR_BUSY` | A measurement goes on, or the bus is another device's: call again |
 | `DS18B20_ERR_POWER` | The sensor lost its supply while it measured, or since the last time |
 | `DS18B20_ERR_RESOLUTION` | The sensor did not take the resolution. Some copies only know 12 bits |
 
@@ -360,9 +353,9 @@ Move [ow to version 2](https://github.com/nimaltd/one-wire#%EF%B8%8F-coming-from
 |---|---|
 | `ds18b20_init(&h, &ow_init_struct)` | `ow_init(&bus, &htim, port, pin)`, then `ds18b20_init(&h, &bus, sensors, max)` |
 | `ds18b20_update_rom_id(&h)` | `ds18b20_search(&h)`, and not needed for a single sensor |
-| `ds18b20_cnv(&h)`, `ds18b20_is_cnv_done(&h)`, `ds18b20_req_read(&h, i)` and `ds18b20_read_c(&h)` | `ds18b20_measure_nb(&h)` and `ds18b20_process(&h)`, or `ds18b20_measure(&h)`, then `sensors[i].temperature` |
-| `ds18b20_is_busy(&h)` | `ds18b20_process(&h)` |
-| `ds18b20_last_error(&h)` | `ds18b20_wait(&h)`, and `sensors[i].err` |
+| `ds18b20_cnv(&h)`, `ds18b20_is_cnv_done(&h)`, `ds18b20_req_read(&h, i)` and `ds18b20_read_c(&h)` | `ds18b20_measure_nb(&h)` until it is not `DS18B20_ERR_BUSY`, or `ds18b20_measure(&h)`, then `sensors[i].temperature` |
+| `ds18b20_is_busy(&h)` | `ds18b20_measure_nb(&h) == DS18B20_ERR_BUSY` |
+| `ds18b20_last_error(&h)` | What `ds18b20_measure_nb(&h)` returned, and `sensors[i].err` |
 | `DS18B20_ERROR`, a temperature of -10000 | `sensors[i].err` |
 | `ds18b20_conf(&h, &conf)` | `ds18b20_set_resolution(&h, bits)`. The alarm limits are gone |
 | `ds18b20_read_last_cnv_bit(&h)` | `sensors[i].bits` |

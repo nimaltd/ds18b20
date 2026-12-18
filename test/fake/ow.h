@@ -52,7 +52,7 @@ typedef enum
     OW_ERR_FULL      = 5, /**< More devices than the array holds. It holds the first. */
     OW_ERR_TIMEOUT   = 6, /**< The timer's interrupt does not come.                   */
     OW_ERR_MUTEX     = 7, /**< The RTOS could not create or take the mutex.           */
-    OW_ERR_BUSY      = 8, /**< A _nb job still runs: see ow_process().                */
+    OW_ERR_BUSY      = 8, /**< A job still runs: ask ow_process() again.              */
 
 } ow_err_t;
 
@@ -106,15 +106,9 @@ ow_err_t ow_xfer_nb(ow_t *handle, const ow_rom_t *rom, uint8_t command, const ui
 
 /*****************************************************************************************************/
 /**
- * @brief Say whether the job still runs. Returns at once.
+ * @brief Say how the job goes: OW_ERR_BUSY while it runs, then how it ended. Returns at once.
  */
-bool ow_process(ow_t *handle);
-
-/*****************************************************************************************************/
-/**
- * @brief Wait until the job has ended, and say how it ended.
- */
-ow_err_t ow_wait(ow_t *handle);
+ow_err_t ow_process(ow_t *handle);
 
 /*****************************************************************************************************/
 /**

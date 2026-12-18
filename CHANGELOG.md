@@ -15,7 +15,8 @@ version 2".
   updated.
 - **One call measures.** `ds18b20_measure()` starts every sensor on the bus, waits,
   reads them all and checks what they sent. `ds18b20_measure_nb()` does the same
-  without keeping your main loop.
+  a step at a time, called on every pass of your main loop: `DS18B20_ERR_BUSY`
+  until it is done, then the result.
 - Each sensor has an entry in your own array: its ROM code, its temperature, its
   resolution and how its last measurement went. There is no temperature that means
   "error" any more.

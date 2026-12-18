@@ -49,7 +49,7 @@
 #define POWER_UP            0x0550
 
 /* Every call that takes a pointer, each tried with a NULL. */
-#define NULL_CALLS          9
+#define NULL_CALLS          7
 
 /*
  * ****************************************************************************************************
@@ -134,6 +134,7 @@ static int              pauses;
 static uint32_t         delayed_ms;
 static uint32_t         tick_us;      /* Of the RTOS. 0 sleeps to the microsecond. */
 static void             (*at_delay)(void);
+static void             (*at_lock)(void);    /* Runs before a lock is had. */
 
 /* Where a failed assert_param() goes. */
 static jmp_buf          assert_jump;
@@ -400,7 +401,7 @@ ow_err_t ow_xfer_nb(ow_t *handle, const ow_rom_t *rom, uint8_t command, const ui
     return err;
 }
 
-bool ow_process(ow_t *handle)
+ow_err_t ow_process(ow_t *handle)
 {
     TEST_ASSERT_EQUAL_PTR(&bus, handle);
 
@@ -415,15 +416,7 @@ bool ow_process(ow_t *handle)
         }
     }
 
-    return job;
-}
-
-ow_err_t ow_wait(ow_t *handle)
-{
-    TEST_ASSERT_EQUAL_PTR(&bus, handle);
-    TEST_ASSERT_FALSE_MESSAGE(job, "ow_wait() would have blocked");
-
-    return job_result;
+    return job ? OW_ERR_BUSY : job_result;
 }
 
 ow_err_t ow_search(ow_t *handle, uint8_t family, ow_rom_t *roms, size_t max, size_t *found)
@@ -506,6 +499,11 @@ osal_err_t osal_mutex_lock(osal_mutex_t *mutex, uint32_t timeout_ms)
     locks++;
     lock_timeout = timeout_ms;
 
+    if (at_lock != NULL)
+    {
+        at_lock();
+    }
+
     if (lock_answer == OSAL_ERR_NONE)
     {
         locked++;
@@ -574,18 +572,22 @@ static void assert_errors(ds18b20_err_t a, ds18b20_err_t b, ds18b20_err_t c)
     TEST_ASSERT_EQUAL(c, sensors[2].err);
 }
 
-/* Ask every step_us until the job is over, as a main loop does. */
-static void ask_until_done(uint64_t step_us)
+/* Call ds18b20_measure_nb() every step_us until the measurement is over, as a main loop does. */
+static ds18b20_err_t ask_until_done(uint64_t step_us)
 {
-    uint64_t end = now_us + 5000000U;
+    uint64_t      end = now_us + 5000000U;
+    ds18b20_err_t err = ds18b20_measure_nb(&thermo);
 
-    while (ds18b20_process(&thermo))
+    while (err == DS18B20_ERR_BUSY)
     {
         now_us += step_us;
-        TEST_ASSERT_TRUE_MESSAGE(now_us < end, "the job does not end");
+        TEST_ASSERT_TRUE_MESSAGE(now_us < end, "the measurement does not end");
+        err = ds18b20_measure_nb(&thermo);
     }
 
-    TEST_ASSERT_EQUAL_MESSAGE(0, pauses, "ds18b20_process() slept");
+    TEST_ASSERT_EQUAL_MESSAGE(0, pauses, "ds18b20_measure_nb() slept");
+
+    return err;
 }
 
 static size_t count_command(uint8_t command)
@@ -634,6 +636,7 @@ void setUp(void)
     delayed_ms      = 0U;
     tick_us         = 0U;
     at_delay        = NULL;
+    at_lock         = NULL;
     assert_expected = false;
 }
 
@@ -669,9 +672,9 @@ static void test_init_leaves_the_codes_and_marks_nothing_as_measured(void)
     /* Nothing past the end of the array. */
     TEST_ASSERT_EQUAL(9U, sensors[2].bits);
 
-    /* And no job runs. */
-    TEST_ASSERT_FALSE(ds18b20_process(&thermo));
-    TEST_ASSERT_EQUAL(DS18B20_ERR_NONE, ds18b20_wait(&thermo));
+    /* And no measurement is under way. */
+    TEST_ASSERT_EQUAL_UINT8(0U, thermo.step);
+    TEST_ASSERT_EQUAL(DS18B20_ERR_NONE, thermo.result);
 }
 
 static void test_a_handle_that_is_not_set_up_is_refused(void)
@@ -682,9 +685,7 @@ static void test_a_handle_that_is_not_set_up_is_refused(void)
     TEST_ASSERT_EQUAL(DS18B20_ERR_INVALID, ds18b20_search(&thermo));
     TEST_ASSERT_EQUAL(DS18B20_ERR_INVALID, ds18b20_set_resolution(&thermo, 9U));
     TEST_ASSERT_EQUAL(DS18B20_ERR_INVALID, ds18b20_measure(&thermo));
-    TEST_ASSERT_FALSE(ds18b20_process(&thermo));
     TEST_ASSERT_EQUAL(DS18B20_ERR_INVALID, ds18b20_measure_nb(&thermo));
-    TEST_ASSERT_EQUAL(DS18B20_ERR_INVALID, ds18b20_wait(&thermo));
     TEST_ASSERT_EQUAL(0, locks);
     TEST_ASSERT_EQUAL(0U, seen_count);
 }
@@ -699,9 +700,7 @@ static void null_call(int which)
         case 3:  (void)ds18b20_search(NULL);                       break;
         case 4:  (void)ds18b20_set_resolution(NULL, 9U);           break;
         case 5:  (void)ds18b20_measure(NULL);                      break;
-        case 6:  (void)ds18b20_measure_nb(NULL);                   break;
-        case 7:  (void)ds18b20_process(NULL);                      break;
-        default: (void)ds18b20_wait(NULL);                         break;
+        default: (void)ds18b20_measure_nb(NULL);                   break;
     }
 }
 
@@ -923,8 +922,6 @@ static void test_a_search_that_finds_none(void)
     TEST_ASSERT_EQUAL(DS18B20_ERR_NO_DEVICE, ds18b20_measure(&thermo));
     TEST_ASSERT_EQUAL(DS18B20_ERR_NO_DEVICE, ds18b20_set_resolution(&thermo, 9U));
     TEST_ASSERT_EQUAL(DS18B20_ERR_NO_DEVICE, ds18b20_measure_nb(&thermo));
-    TEST_ASSERT_FALSE(ds18b20_process(&thermo));
-    TEST_ASSERT_EQUAL(DS18B20_ERR_NO_DEVICE, ds18b20_wait(&thermo));
     TEST_ASSERT_EQUAL(0U, seen_count);
 }
 
@@ -1120,10 +1117,15 @@ static void test_the_first_error_is_the_answer(void)
     assert_errors(DS18B20_ERR_CRC, DS18B20_ERR_NONE, DS18B20_ERR_NO_DEVICE);
     assert_three(0, -500, 0);
 
-    TEST_ASSERT_EQUAL(DS18B20_ERR_NONE, ds18b20_measure_nb(&thermo));
-    ask_until_done(10000U);
-    TEST_ASSERT_EQUAL(DS18B20_ERR_CRC, ds18b20_wait(&thermo));
+    TEST_ASSERT_EQUAL(DS18B20_ERR_BUSY, ds18b20_measure_nb(&thermo));
+    TEST_ASSERT_EQUAL(DS18B20_ERR_CRC, ask_until_done(10000U));
     assert_errors(DS18B20_ERR_CRC, DS18B20_ERR_NONE, DS18B20_ERR_NO_DEVICE);
+
+    /* Mended, the next one is good: the error of the one before is not kept. */
+    model[0].damaged = false;
+    model[2].gone    = false;
+    TEST_ASSERT_EQUAL(DS18B20_ERR_NONE, ask_until_done(10000U));
+    assert_errors(DS18B20_ERR_NONE, DS18B20_ERR_NONE, DS18B20_ERR_NONE);
 }
 
 static void test_a_bus_that_fails_is_every_sensors_error(void)
@@ -1139,17 +1141,14 @@ static void test_a_bus_that_fails_is_every_sensors_error(void)
 
     /* As a job: found out when the command is over. */
     bus_answer = OW_ERR_TIMEOUT;
-    TEST_ASSERT_EQUAL(DS18B20_ERR_NONE, ds18b20_measure_nb(&thermo));
-    ask_until_done(1000U);
-    TEST_ASSERT_EQUAL(DS18B20_ERR_TIMEOUT, ds18b20_wait(&thermo));
+    TEST_ASSERT_EQUAL(DS18B20_ERR_BUSY, ds18b20_measure_nb(&thermo));
+    TEST_ASSERT_EQUAL(DS18B20_ERR_TIMEOUT, ask_until_done(1000U));
     assert_errors(DS18B20_ERR_TIMEOUT, DS18B20_ERR_TIMEOUT, DS18B20_ERR_TIMEOUT);
 
     /* And when ow refuses it at once. */
     bus_refuses  = OW_ERR_BUS;
     bus_refusals = 1;
     TEST_ASSERT_EQUAL(DS18B20_ERR_BUS, ds18b20_measure_nb(&thermo));
-    TEST_ASSERT_FALSE(ds18b20_process(&thermo));
-    TEST_ASSERT_EQUAL(DS18B20_ERR_BUS, ds18b20_wait(&thermo));
     assert_errors(DS18B20_ERR_BUS, DS18B20_ERR_BUS, DS18B20_ERR_BUS);
     assert_three(2000, -500, 10000);
 
@@ -1187,18 +1186,16 @@ static void test_one_transfer_that_fails(void)
     seen_count   = 0U;
     bus_answer   = OW_ERR_BUS;
     bus_fails_at = 1;
-    TEST_ASSERT_EQUAL(DS18B20_ERR_NONE, ds18b20_measure_nb(&thermo));
-    ask_until_done(1000U);
-    TEST_ASSERT_EQUAL(DS18B20_ERR_BUS, ds18b20_wait(&thermo));
+    TEST_ASSERT_EQUAL(DS18B20_ERR_BUSY, ds18b20_measure_nb(&thermo));
+    TEST_ASSERT_EQUAL(DS18B20_ERR_BUS, ask_until_done(1000U));
     assert_errors(DS18B20_ERR_BUS, DS18B20_ERR_BUS, DS18B20_ERR_BUS);
     TEST_ASSERT_EQUAL(1U, seen_count);
 
     /* And one that finds the line low when it comes to the first sensor. */
-    TEST_ASSERT_EQUAL(DS18B20_ERR_NONE, ds18b20_measure_nb(&thermo));
+    TEST_ASSERT_EQUAL(DS18B20_ERR_BUSY, ds18b20_measure_nb(&thermo));
     bus_refuses  = OW_ERR_BUS;
     bus_refusals = 1;
-    ask_until_done(1000U);
-    TEST_ASSERT_EQUAL(DS18B20_ERR_BUS, ds18b20_wait(&thermo));
+    TEST_ASSERT_EQUAL(DS18B20_ERR_BUS, ask_until_done(1000U));
     assert_errors(DS18B20_ERR_BUS, DS18B20_ERR_NONE, DS18B20_ERR_NONE);
     assert_three(2000, -500, 10000);
 }
@@ -1269,9 +1266,9 @@ static void test_a_mutex_that_cannot_be_had(void)
     TEST_ASSERT_EQUAL(DS18B20_ERR_MUTEX, ds18b20_set_resolution(&thermo, 9U));
     TEST_ASSERT_EQUAL(DS18B20_ERR_MUTEX, ds18b20_measure(&thermo));
     TEST_ASSERT_EQUAL(DS18B20_ERR_MUTEX, ds18b20_measure_nb(&thermo));
-    TEST_ASSERT_EQUAL(DS18B20_ERR_MUTEX, ds18b20_wait(&thermo));
+    TEST_ASSERT_EQUAL(DS18B20_ERR_MUTEX, thermo.result);
 
-    /* Another thread measures: a job does not wait for it. */
+    /* Another thread measures: measure_nb does not wait for it. */
     lock_answer = OSAL_ERR_TIMEOUT;
     TEST_ASSERT_EQUAL(DS18B20_ERR_BUSY, ds18b20_measure_nb(&thermo));
     TEST_ASSERT_EQUAL(0U, lock_timeout);
@@ -1296,20 +1293,22 @@ static void test_a_job_does_the_same(void)
     {
         uint64_t before = now_us;
 
+        ds18b20_err_t err;
+
         model[0].is = (int16_t)(DEGREES(20) + (int16_t)(16U * i));
         sensors[0].err = DS18B20_ERR_INVALID;
-        TEST_ASSERT_EQUAL(DS18B20_ERR_NONE, ds18b20_measure_nb(&thermo));
+        TEST_ASSERT_EQUAL(DS18B20_ERR_BUSY, ds18b20_measure_nb(&thermo));
         TEST_ASSERT_EQUAL_MESSAGE(before, now_us, "it did not return at once");
         TEST_ASSERT_EQUAL(0U, lock_timeout);
-        TEST_ASSERT_TRUE(ds18b20_process(&thermo));
 
-        while (ds18b20_process(&thermo))
+        do
         {
             now_us += steps[i];
+            err     = ds18b20_measure_nb(&thermo);
         }
+        while (err == DS18B20_ERR_BUSY);
 
-        TEST_ASSERT_EQUAL(DS18B20_ERR_NONE, ds18b20_wait(&thermo));
-        TEST_ASSERT_EQUAL(DS18B20_ERR_NONE, ds18b20_wait(&thermo));
+        TEST_ASSERT_EQUAL(DS18B20_ERR_NONE, err);
         assert_three((int16_t)(2000 + (int16_t)(100U * i)), -500, 10000);
         assert_errors(DS18B20_ERR_NONE, DS18B20_ERR_NONE, DS18B20_ERR_NONE);
     }
@@ -1317,18 +1316,6 @@ static void test_a_job_does_the_same(void)
     TEST_ASSERT_EQUAL(0, pauses);
     TEST_ASSERT_EQUAL(0U, delayed_ms);
     TEST_ASSERT_EQUAL(12U, seen_count);
-}
-
-static void test_waiting_for_a_job(void)
-{
-    three();
-
-    TEST_ASSERT_EQUAL(DS18B20_ERR_NONE, ds18b20_measure_nb(&thermo));
-    TEST_ASSERT_EQUAL(DS18B20_ERR_NONE, ds18b20_wait(&thermo));
-    assert_three(2000, -500, 10000);
-
-    /* It let the others run. */
-    TEST_ASSERT_GREATER_THAN(800, pauses);
 }
 
 static void test_a_job_gives_the_sensors_all_their_time(void)
@@ -1345,10 +1332,9 @@ static void test_a_job_gives_the_sensors_all_their_time(void)
         now_us     = (0xFFFFFFFFULL * 1000U) - 40000U + us;
         seen_count = 0U;
 
-        TEST_ASSERT_EQUAL(DS18B20_ERR_NONE, ds18b20_measure_nb(&thermo));
+        TEST_ASSERT_EQUAL(DS18B20_ERR_BUSY, ds18b20_measure_nb(&thermo));
         end = job_end_us;
-        ask_until_done(50U);
-        TEST_ASSERT_EQUAL(DS18B20_ERR_NONE, ds18b20_wait(&thermo));
+        TEST_ASSERT_EQUAL(DS18B20_ERR_NONE, ask_until_done(50U));
         TEST_ASSERT_EQUAL(2U, seen_count);
         TEST_ASSERT_TRUE((seen[1].at_us - end) >= 100000U);
         TEST_ASSERT_TRUE((seen[1].at_us - end) < 102000U);
@@ -1359,8 +1345,8 @@ static void test_a_job_reads_one_sensor_right_after_the_other(void)
 {
     three();
     seen_count = 0U;
-    TEST_ASSERT_EQUAL(DS18B20_ERR_NONE, ds18b20_measure_nb(&thermo));
-    ask_until_done(100U);
+    TEST_ASSERT_EQUAL(DS18B20_ERR_BUSY, ds18b20_measure_nb(&thermo));
+    TEST_ASSERT_EQUAL(DS18B20_ERR_NONE, ask_until_done(100U));
     TEST_ASSERT_EQUAL(4U, seen_count);
 
     for (size_t i = 2U; i < 4U; i++)
@@ -1371,66 +1357,86 @@ static void test_a_job_reads_one_sensor_right_after_the_other(void)
 
 static void test_a_job_keeps_every_other_call_out(void)
 {
+    ds18b20_err_t err;
+
     three();
-    TEST_ASSERT_EQUAL(DS18B20_ERR_NONE, ds18b20_measure_nb(&thermo));
+    err = ds18b20_measure_nb(&thermo);
 
     /* At each of its steps. */
-    for (uint32_t i = 0U; i < 900U; i++)
+    while (err == DS18B20_ERR_BUSY)
     {
-        if (ds18b20_process(&thermo))
-        {
-            size_t before = seen_count;
+        size_t before = seen_count;
 
-            TEST_ASSERT_EQUAL(DS18B20_ERR_BUSY, ds18b20_measure_nb(&thermo));
-            TEST_ASSERT_EQUAL(DS18B20_ERR_BUSY, ds18b20_measure(&thermo));
-            TEST_ASSERT_EQUAL(DS18B20_ERR_BUSY, ds18b20_search(&thermo));
-            TEST_ASSERT_EQUAL(DS18B20_ERR_BUSY, ds18b20_set_resolution(&thermo, 9U));
-            TEST_ASSERT_EQUAL(before, seen_count);
-            TEST_ASSERT_EQUAL(3U, thermo.count);
-        }
+        TEST_ASSERT_EQUAL(DS18B20_ERR_BUSY, ds18b20_measure(&thermo));
+        TEST_ASSERT_EQUAL(DS18B20_ERR_BUSY, ds18b20_search(&thermo));
+        TEST_ASSERT_EQUAL(DS18B20_ERR_BUSY, ds18b20_set_resolution(&thermo, 9U));
+        TEST_ASSERT_EQUAL(before, seen_count);
+        TEST_ASSERT_EQUAL(3U, thermo.count);
 
         now_us += 1000U;
+        err     = ds18b20_measure_nb(&thermo);
     }
 
-    TEST_ASSERT_EQUAL(DS18B20_ERR_NONE, ds18b20_wait(&thermo));
+    TEST_ASSERT_EQUAL(DS18B20_ERR_NONE, err);
+    assert_three(2000, -500, 10000);
+}
+
+static void another_thread_measures(void)
+{
+    /* Once: its own call locks too. */
+    at_lock = NULL;
+    TEST_ASSERT_EQUAL(DS18B20_ERR_BUSY, ds18b20_measure_nb(&thermo));
+}
+
+static void test_a_job_another_thread_has_just_started(void)
+{
+    three();
+    seen_count = 0U;
+
+    /* It starts one after this call has looked at the step, and before its lock. */
+    at_lock = another_thread_measures;
+    TEST_ASSERT_EQUAL(DS18B20_ERR_BUSY, ds18b20_measure_nb(&thermo));
+
+    /* That one is left alone, and goes on to the end. */
+    TEST_ASSERT_EQUAL(DS18B20_ERR_NONE, thermo.result);
+    TEST_ASSERT_EQUAL(DS18B20_ERR_NONE, ask_until_done(1000U));
+    TEST_ASSERT_EQUAL(1U, count_command(CONVERT));
     assert_three(2000, -500, 10000);
 }
 
 static void test_a_bus_that_is_taken_for_a_while(void)
 {
     three();
-    TEST_ASSERT_EQUAL(DS18B20_ERR_NONE, ds18b20_measure_nb(&thermo));
+    TEST_ASSERT_EQUAL(DS18B20_ERR_BUSY, ds18b20_measure_nb(&thermo));
 
     while (seen_count < 2U)
     {
-        (void)ds18b20_process(&thermo);
+        (void)ds18b20_measure_nb(&thermo);
         now_us += 1000U;
     }
 
     /* Another device's job, between two of the sensors. */
     bus_refusals = 50;
-    ask_until_done(1000U);
+    TEST_ASSERT_EQUAL(DS18B20_ERR_NONE, ask_until_done(1000U));
     TEST_ASSERT_EQUAL(0, bus_refusals);
-    TEST_ASSERT_EQUAL(DS18B20_ERR_NONE, ds18b20_wait(&thermo));
     assert_three(2000, -500, 10000);
 }
 
 static void test_a_bus_that_is_taken_late_in_a_slow_job(void)
 {
     three();
-    TEST_ASSERT_EQUAL(DS18B20_ERR_NONE, ds18b20_measure_nb(&thermo));
+    TEST_ASSERT_EQUAL(DS18B20_ERR_BUSY, ds18b20_measure_nb(&thermo));
 
     /* A main loop of 400 ms. The last sensor is asked 2 s after the first. */
     while (seen_count < 3U)
     {
-        (void)ds18b20_process(&thermo);
+        (void)ds18b20_measure_nb(&thermo);
         now_us += 400000U;
     }
 
     bus_refusals = 2;
-    ask_until_done(400000U);
+    TEST_ASSERT_EQUAL(DS18B20_ERR_NONE, ask_until_done(400000U));
     TEST_ASSERT_EQUAL(0, bus_refusals);
-    TEST_ASSERT_EQUAL(DS18B20_ERR_NONE, ds18b20_wait(&thermo));
     assert_three(2000, -500, 10000);
 }
 
@@ -1440,25 +1446,34 @@ static void test_a_bus_that_is_taken_for_ever(void)
 
     three();
     start = now_us;
-    TEST_ASSERT_EQUAL(DS18B20_ERR_NONE, ds18b20_measure_nb(&thermo));
+    TEST_ASSERT_EQUAL(DS18B20_ERR_BUSY, ds18b20_measure_nb(&thermo));
 
     while (seen_count < 2U)
     {
-        (void)ds18b20_process(&thermo);
+        (void)ds18b20_measure_nb(&thermo);
         now_us += 1000U;
     }
 
     bus_refusals = -1;
-    ask_until_done(1000U);
-    TEST_ASSERT_EQUAL(DS18B20_ERR_BUSY, ds18b20_wait(&thermo));
+
+    /* BUSY to the end, and the end too, since the bus never came free. */
+    do
+    {
+        now_us += 1000U;
+        TEST_ASSERT_EQUAL(DS18B20_ERR_BUSY, ds18b20_measure_nb(&thermo));
+    }
+    while (thermo.step != 0U);
+
+    TEST_ASSERT_EQUAL(DS18B20_ERR_BUSY, thermo.result);
     assert_errors(DS18B20_ERR_NONE, DS18B20_ERR_BUSY, DS18B20_ERR_BUSY);
     TEST_ASSERT_TRUE((now_us - start) > 1800000U);
     TEST_ASSERT_TRUE((now_us - start) < 1900000U);
 
-    /* The call that waits does not ask twice: its turn comes with the mutex. */
+    /* The call that waits does not ask twice: its turn comes with the mutex.
+       The next measure_nb starts afresh, and the bus refuses it at once. */
     TEST_ASSERT_EQUAL(DS18B20_ERR_BUSY, ds18b20_measure(&thermo));
     TEST_ASSERT_EQUAL(DS18B20_ERR_BUSY, ds18b20_measure_nb(&thermo));
-    TEST_ASSERT_FALSE(ds18b20_process(&thermo));
+    TEST_ASSERT_EQUAL_UINT8(0U, thermo.step);
 }
 
 /*
@@ -1499,10 +1514,10 @@ int main(void)
     RUN_TEST(test_a_sensor_that_forgot_its_resolution);
     RUN_TEST(test_a_mutex_that_cannot_be_had);
     RUN_TEST(test_a_job_does_the_same);
-    RUN_TEST(test_waiting_for_a_job);
     RUN_TEST(test_a_job_gives_the_sensors_all_their_time);
     RUN_TEST(test_a_job_reads_one_sensor_right_after_the_other);
     RUN_TEST(test_a_job_keeps_every_other_call_out);
+    RUN_TEST(test_a_job_another_thread_has_just_started);
     RUN_TEST(test_a_bus_that_is_taken_for_a_while);
     RUN_TEST(test_a_bus_that_is_taken_late_in_a_slow_job);
     RUN_TEST(test_a_bus_that_is_taken_for_ever);

@@ -50,7 +50,7 @@ extern "C"
  */
 typedef enum
 {
-    DS18B20_ERR_NONE       = OW_ERR_NONE,      /**< Done, or from measure_nb, started.                    */
+    DS18B20_ERR_NONE       = OW_ERR_NONE,      /**< Done.                                                 */
     DS18B20_ERR_INVALID    = OW_ERR_INVALID,   /**< No init, a value out of range, or not measured yet.   */
     DS18B20_ERR_BUS        = OW_ERR_BUS,       /**< The line is low when it should be high.               */
     DS18B20_ERR_NO_DEVICE  = OW_ERR_NO_DEVICE, /**< No sensor answers, or this one does not.              */
@@ -58,7 +58,7 @@ typedef enum
     DS18B20_ERR_FULL       = OW_ERR_FULL,      /**< More sensors than the array holds. It has the first.  */
     DS18B20_ERR_TIMEOUT    = OW_ERR_TIMEOUT,   /**< The bus timer's interrupt does not come.              */
     DS18B20_ERR_MUTEX      = OW_ERR_MUTEX,     /**< The RTOS could not create or take the mutex.          */
-    DS18B20_ERR_BUSY       = OW_ERR_BUSY,      /**< A _nb job still runs, here or on the bus.             */
+    DS18B20_ERR_BUSY       = OW_ERR_BUSY,      /**< A measurement goes on, or the bus is another's.       */
     DS18B20_ERR_POWER      = 9,                /**< The sensor lost its supply while it measured.         */
     DS18B20_ERR_RESOLUTION = 10,               /**< The sensor did not take the resolution.               */
 
@@ -90,12 +90,12 @@ typedef struct
     size_t           count;    /**< How many to measure: max until a search has counted. */
     osal_mutex_t     mutex;    /**< Lets one thread use the handle at a time.           */
 
-    uint32_t         start;    /**< The HAL_GetTick() the job counts its waits from.    */
-    size_t           at;       /**< The sensor the job is at.                           */
-    __IO uint8_t     step;     /**< What ds18b20_process() does next.                   */
+    uint32_t         start;    /**< The HAL_GetTick() the waits are counted from.       */
+    size_t           at;       /**< The sensor the measurement is at.                   */
+    __IO uint8_t     step;     /**< Where the measurement is.                           */
     uint8_t          bits;     /**< The resolution the last conversion was waited for.  */
     uint8_t          pad[9];   /**< What a sensor sent, its scratchpad.                 */
-    ds18b20_err_t    result;   /**< How the last job ended.                             */
+    ds18b20_err_t    result;   /**< How the last measurement ended.                     */
 
 } ds18b20_t;
 
@@ -132,21 +132,9 @@ ds18b20_err_t ds18b20_measure(ds18b20_t *handle);
 
 /*****************************************************************************************************/
 /**
- * @brief ds18b20_measure() as a job. Returns at once, and ds18b20_process() does the rest.
+ * @brief Measure a step at a time: DS18B20_ERR_BUSY until it is done. Call it on every pass.
  */
 ds18b20_err_t ds18b20_measure_nb(ds18b20_t *handle);
-
-/*****************************************************************************************************/
-/**
- * @brief Move the job on and say whether it still runs. Returns at once.
- */
-bool ds18b20_process(ds18b20_t *handle);
-
-/*****************************************************************************************************/
-/**
- * @brief Wait until the job has ended, and say how it ended.
- */
-ds18b20_err_t ds18b20_wait(ds18b20_t *handle);
 
 /*****************************************************************************************************/
 /**
