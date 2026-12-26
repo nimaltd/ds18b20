@@ -77,7 +77,7 @@ Run the same command again, and the code is replaced. ow and osal are updated on
 By default you get the newest code on `main`. To hold a project on one version, add `--ref` with a commit:
 
 ```bash
-libnima nimaltd/ds18b20 --ref 1eda921
+libnima nimaltd/ds18b20 --ref 59a96f0
 ```
 
 ### Or copy the files in by hand
