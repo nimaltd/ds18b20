@@ -193,7 +193,7 @@ while (1)
 {
     ds18b20_measure(&thermo);
 
-    for (size_t i = 0; i < thermo.count; i++)
+    for (size_t i = 0; i < thermo.data.count; i++)
     {
         if (sensors[i].err == DS18B20_ERR_NONE)
         {
@@ -203,9 +203,9 @@ while (1)
 }
 ```
 
-`thermo.count` says how many it has found. Other 1-Wire devices on the bus are passed over.
+`thermo.data.count` says how many it has found. Other 1-Wire devices on the bus are passed over.
 
-Do look at what `ds18b20_search()` returns. After an error the array holds only the sensors found before it, and `ds18b20_measure()` knows of no others: it goes on with those and returns `DS18B20_ERR_NONE`. If your product has a fixed number of sensors, compare `thermo.count` with it.
+Do look at what `ds18b20_search()` returns. After an error the array holds only the sensors found before it, and `ds18b20_measure()` knows of no others: it goes on with those and returns `DS18B20_ERR_NONE`. If your product has a fixed number of sensors, compare `thermo.data.count` with it.
 
 The call returns the error of the first sensor that failed, and goes on to the others. Each has its own in `err`. Where that is not `DS18B20_ERR_NONE`, `temperature` is still the one before.
 
@@ -288,7 +288,7 @@ Start the RTOS first. With one set, call every function from a thread, `ds18b20_
 | Function | What it does |
 |---|---|
 | `ds18b20_err_t ds18b20_init(ds18b20_t *handle, ow_t *bus, ds18b20_sensor_t *sensors, size_t max)` | Set up the sensors of one bus. Call it once per bus, after `ow_init()` |
-| `ds18b20_err_t ds18b20_search(ds18b20_t *handle)` | Find the sensors and fill the array. `handle->count` says how many |
+| `ds18b20_err_t ds18b20_search(ds18b20_t *handle)` | Find the sensors and fill the array. `handle->data.count` says how many |
 | `ds18b20_err_t ds18b20_set_resolution(ds18b20_t *handle, uint8_t bits)` | Give every sensor 9 to 12 bits |
 | `ds18b20_err_t ds18b20_measure(ds18b20_t *handle)` | Have every sensor measure, and read them all |
 | `ds18b20_err_t ds18b20_measure_nb(ds18b20_t *handle)` | The same a step at a time: `DS18B20_ERR_BUSY` until done. Returns at once |

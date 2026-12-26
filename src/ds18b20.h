@@ -80,22 +80,41 @@ typedef struct
 
 /*****************************************************************************************************/
 /**
+ * @brief The sensors, and how their last measurement went.
+ */
+typedef struct
+{
+    ds18b20_sensor_t *sensors; /**< The caller's array.                                  */
+    size_t           count;    /**< How many to measure: max until a search has counted. */
+    ds18b20_err_t    result;   /**< How the last measurement ended.                      */
+
+} ds18b20_data_t;
+
+/*****************************************************************************************************/
+/**
+ * @brief What the library keeps for itself. Not yours to read or to change.
+ */
+typedef struct
+{
+    ow_t         *bus;   /**< The bus, NULL until ds18b20_init() works.          */
+    size_t       max;    /**< How many it holds.                                 */
+    osal_mutex_t mutex;  /**< Lets one thread use the handle at a time.          */
+    uint32_t     start;  /**< The HAL_GetTick() the waits are counted from.      */
+    size_t       at;     /**< The sensor the measurement is at.                  */
+    __IO uint8_t step;   /**< Where the measurement is.                          */
+    uint8_t      bits;   /**< The resolution the last conversion was waited for. */
+    uint8_t      pad[9]; /**< What a sensor sent, its scratchpad.                */
+
+} ds18b20_priv_t;
+
+/*****************************************************************************************************/
+/**
  * @brief The sensors of one bus. Declare one per bus and hand it to ds18b20_init().
  */
 typedef struct
 {
-    ow_t             *bus;     /**< The bus, NULL until ds18b20_init() works.           */
-    ds18b20_sensor_t *sensors; /**< The caller's array.                                 */
-    size_t           max;      /**< How many it holds.                                  */
-    size_t           count;    /**< How many to measure: max until a search has counted. */
-    osal_mutex_t     mutex;    /**< Lets one thread use the handle at a time.           */
-
-    uint32_t         start;    /**< The HAL_GetTick() the waits are counted from.       */
-    size_t           at;       /**< The sensor the measurement is at.                   */
-    __IO uint8_t     step;     /**< Where the measurement is.                           */
-    uint8_t          bits;     /**< The resolution the last conversion was waited for.  */
-    uint8_t          pad[9];   /**< What a sensor sent, its scratchpad.                 */
-    ds18b20_err_t    result;   /**< How the last measurement ended.                     */
+    ds18b20_data_t data; /**< The sensors, for you to read. */
+    ds18b20_priv_t priv; /**< The library's own.            */
 
 } ds18b20_t;
 

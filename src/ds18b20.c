@@ -151,12 +151,12 @@ ds18b20_err_t ds18b20_init(ds18b20_t *handle, ow_t *bus, ds18b20_sensor_t *senso
     assert_param(max > 0U);
 
     /* No bus marks the handle as not set up, and every call refuses it. */
-    handle->bus     = NULL;
-    handle->sensors = sensors;
-    handle->max     = max;
-    handle->count   = max;
-    handle->step    = (uint8_t)DS18B20_STEP_IDLE;
-    handle->result  = DS18B20_ERR_NONE;
+    handle->priv.bus     = NULL;
+    handle->data.sensors = sensors;
+    handle->priv.max     = max;
+    handle->data.count   = max;
+    handle->priv.step    = (uint8_t)DS18B20_STEP_IDLE;
+    handle->data.result  = DS18B20_ERR_NONE;
 
     for (size_t i = 0U; i < max; i++)
     {
@@ -165,10 +165,10 @@ ds18b20_err_t ds18b20_init(ds18b20_t *handle, ow_t *bus, ds18b20_sensor_t *senso
         sensors[i].err         = DS18B20_ERR_INVALID;
     }
 
-    if (osal_mutex_create(&handle->mutex) == OSAL_ERR_NONE)
+    if (osal_mutex_create(&handle->priv.mutex) == OSAL_ERR_NONE)
     {
-        handle->bus = bus;
-        err         = DS18B20_ERR_NONE;
+        handle->priv.bus = bus;
+        err              = DS18B20_ERR_NONE;
     }
 
     return err;
@@ -194,14 +194,14 @@ ds18b20_err_t ds18b20_search(ds18b20_t *handle)
     /* Runs once. A check that fails breaks out to the one return at the end. */
     do
     {
-        if (handle->bus == NULL)
+        if (handle->priv.bus == NULL)
         {
             break;
         }
 
         /* For ever is safe: whoever has the mutex gives it back within the time
            its own measurement may take. */
-        if (osal_mutex_lock(&handle->mutex, HAL_MAX_DELAY) != OSAL_ERR_NONE)
+        if (osal_mutex_lock(&handle->priv.mutex, HAL_MAX_DELAY) != OSAL_ERR_NONE)
         {
             err = DS18B20_ERR_MUTEX;
             break;
@@ -211,12 +211,12 @@ ds18b20_err_t ds18b20_search(ds18b20_t *handle)
            has the handle, also while nobody has the mutex. */
         err = DS18B20_ERR_BUSY;
 
-        if (handle->step == (uint8_t)DS18B20_STEP_IDLE)
+        if (handle->priv.step == (uint8_t)DS18B20_STEP_IDLE)
         {
             err = ds18b20_find(handle);
         }
 
-        osal_mutex_unlock(&handle->mutex);
+        osal_mutex_unlock(&handle->priv.mutex);
     }
     while (false);
 
@@ -243,14 +243,14 @@ ds18b20_err_t ds18b20_set_resolution(ds18b20_t *handle, uint8_t bits)
     /* Runs once. A check that fails breaks out to the one return at the end. */
     do
     {
-        if ((handle->bus == NULL) || (bits < DS18B20_BITS_MIN) || (bits > DS18B20_BITS_MAX))
+        if ((handle->priv.bus == NULL) || (bits < DS18B20_BITS_MIN) || (bits > DS18B20_BITS_MAX))
         {
             break;
         }
 
         /* For ever is safe: whoever has the mutex gives it back within the time
            its own measurement may take. */
-        if (osal_mutex_lock(&handle->mutex, HAL_MAX_DELAY) != OSAL_ERR_NONE)
+        if (osal_mutex_lock(&handle->priv.mutex, HAL_MAX_DELAY) != OSAL_ERR_NONE)
         {
             err = DS18B20_ERR_MUTEX;
             break;
@@ -260,13 +260,13 @@ ds18b20_err_t ds18b20_set_resolution(ds18b20_t *handle, uint8_t bits)
            has the handle, also while nobody has the mutex. */
         err = DS18B20_ERR_BUSY;
 
-        if (handle->step == (uint8_t)DS18B20_STEP_IDLE)
+        if (handle->priv.step == (uint8_t)DS18B20_STEP_IDLE)
         {
-            err = (handle->count > 0U) ? DS18B20_ERR_NONE : DS18B20_ERR_NO_DEVICE;
+            err = (handle->data.count > 0U) ? DS18B20_ERR_NONE : DS18B20_ERR_NO_DEVICE;
 
-            for (size_t i = 0U; i < handle->count; i++)
+            for (size_t i = 0U; i < handle->data.count; i++)
             {
-                ds18b20_err_t one = ds18b20_set_one(handle, &handle->sensors[i], bits);
+                ds18b20_err_t one = ds18b20_set_one(handle, &handle->data.sensors[i], bits);
 
                 if (err == DS18B20_ERR_NONE)
                 {
@@ -275,7 +275,7 @@ ds18b20_err_t ds18b20_set_resolution(ds18b20_t *handle, uint8_t bits)
             }
         }
 
-        osal_mutex_unlock(&handle->mutex);
+        osal_mutex_unlock(&handle->priv.mutex);
     }
     while (false);
 
@@ -302,14 +302,14 @@ ds18b20_err_t ds18b20_measure(ds18b20_t *handle)
     /* Runs once. A check that fails breaks out to the one return at the end. */
     do
     {
-        if (handle->bus == NULL)
+        if (handle->priv.bus == NULL)
         {
             break;
         }
 
         /* For ever is safe: whoever has the mutex gives it back within the time
            its own measurement may take. */
-        if (osal_mutex_lock(&handle->mutex, HAL_MAX_DELAY) != OSAL_ERR_NONE)
+        if (osal_mutex_lock(&handle->priv.mutex, HAL_MAX_DELAY) != OSAL_ERR_NONE)
         {
             err = DS18B20_ERR_MUTEX;
             break;
@@ -319,12 +319,12 @@ ds18b20_err_t ds18b20_measure(ds18b20_t *handle)
            has the handle, also while nobody has the mutex. */
         err = DS18B20_ERR_BUSY;
 
-        if (handle->step == (uint8_t)DS18B20_STEP_IDLE)
+        if (handle->priv.step == (uint8_t)DS18B20_STEP_IDLE)
         {
             err = ds18b20_measure_all(handle);
         }
 
-        osal_mutex_unlock(&handle->mutex);
+        osal_mutex_unlock(&handle->priv.mutex);
     }
     while (false);
 
@@ -349,13 +349,13 @@ ds18b20_err_t ds18b20_measure_nb(ds18b20_t *handle)
     /* Runs once. A check that fails breaks out to the one return at the end. */
     do
     {
-        if (handle->bus == NULL)
+        if (handle->priv.bus == NULL)
         {
             break;
         }
 
         /* A call with no measurement under way starts one. */
-        if (handle->step == (uint8_t)DS18B20_STEP_IDLE)
+        if (handle->priv.step == (uint8_t)DS18B20_STEP_IDLE)
         {
             err = ds18b20_start(handle);
 
@@ -369,7 +369,8 @@ ds18b20_err_t ds18b20_measure_nb(ds18b20_t *handle)
            measured. */
         ds18b20_step(handle);
 
-        err = (handle->step == (uint8_t)DS18B20_STEP_IDLE) ? handle->result : DS18B20_ERR_BUSY;
+        err = (handle->priv.step == (uint8_t)DS18B20_STEP_IDLE) ? handle->data.result
+                                                                : DS18B20_ERR_BUSY;
     }
     while (false);
 
@@ -409,16 +410,18 @@ static ds18b20_err_t ds18b20_find(ds18b20_t *handle)
 
     /* ow writes the codes one after the other, and a code is smaller than an
        entry, so the array has room for them all at its start. */
-    ds18b20_err_t err = (ds18b20_err_t)ow_search(handle->bus, DS18B20_FAMILY,
-                                                 (ow_rom_t *)(void *)handle->sensors, handle->max, &found);
+    ds18b20_err_t err = (ds18b20_err_t)ow_search(handle->priv.bus, DS18B20_FAMILY,
+                                                 (ow_rom_t *)(void *)handle->data.sensors,
+                                                 handle->priv.max, &found);
 
     /* Then each goes to its own entry. The last one first, so none is written
        over before it has moved. */
     for (size_t i = found; i > 0U; i--)
     {
-        ds18b20_sensor_t *sensor = &handle->sensors[i - 1U];
+        ds18b20_sensor_t *sensor = &handle->data.sensors[i - 1U];
 
-        (void)memmove(&sensor->rom, (const uint8_t *)handle->sensors + ((i - 1U) * sizeof(ow_rom_t)),
+        (void)memmove(&sensor->rom,
+                      (const uint8_t *)handle->data.sensors + ((i - 1U) * sizeof(ow_rom_t)),
                       sizeof(ow_rom_t));
         sensor->temperature = 0;
         sensor->bits        = 0U;
@@ -435,7 +438,7 @@ static ds18b20_err_t ds18b20_find(ds18b20_t *handle)
        holds. */
     if (err != DS18B20_ERR_BUSY)
     {
-        handle->count = found;
+        handle->data.count = found;
     }
 
     return err;
@@ -459,13 +462,13 @@ static ds18b20_err_t ds18b20_set_one(ds18b20_t *handle, ds18b20_sensor_t *sensor
         /* The sensor takes these three together or not at all, so the alarm
            bytes are written back as they were. */
         const uint8_t set[3] = {
-            handle->pad[DS18B20_PAD_ALARM_HIGH],
-            handle->pad[DS18B20_PAD_ALARM_LOW],
+            handle->priv.pad[DS18B20_PAD_ALARM_HIGH],
+            handle->priv.pad[DS18B20_PAD_ALARM_LOW],
             (uint8_t)(((bits - DS18B20_BITS_MIN) << DS18B20_CONFIG_SHIFT) | DS18B20_CONFIG_ONES),
         };
 
-        err = (ds18b20_err_t)ow_xfer(handle->bus, ds18b20_rom(sensor), DS18B20_WRITE_PAD, set, sizeof(set),
-                                     NULL, 0U);
+        err = (ds18b20_err_t)ow_xfer(handle->priv.bus, ds18b20_rom(sensor), DS18B20_WRITE_PAD, set,
+                                     sizeof(set), NULL, 0U);
 
         /* It says nothing to a write, so ask it. */
         if (err == DS18B20_ERR_NONE)
@@ -501,7 +504,7 @@ static ds18b20_err_t ds18b20_measure_all(ds18b20_t *handle)
     if (err == DS18B20_ERR_NONE)
     {
         /* With no ROM code it is for every sensor at once. */
-        err = (ds18b20_err_t)ow_xfer(handle->bus, NULL, DS18B20_CONVERT, NULL, 0U, NULL, 0U);
+        err = (ds18b20_err_t)ow_xfer(handle->priv.bus, NULL, DS18B20_CONVERT, NULL, 0U, NULL, 0U);
     }
 
     if (err == DS18B20_ERR_NONE)
@@ -509,12 +512,13 @@ static ds18b20_err_t ds18b20_measure_all(ds18b20_t *handle)
         /* The bus is free meanwhile, for another thread's devices. */
         osal_delay_ms(ds18b20_convert_ms(handle) + DS18B20_TICK_MS);
 
-        for (size_t i = 0U; i < handle->count; i++)
+        for (size_t i = 0U; i < handle->data.count; i++)
         {
-            ds18b20_sensor_t *sensor = &handle->sensors[i];
-            ds18b20_err_t    one     = (ds18b20_err_t)ow_xfer(handle->bus, ds18b20_rom(sensor),
-                                                              DS18B20_READ_PAD, NULL, 0U, handle->pad,
-                                                              sizeof(handle->pad));
+            ds18b20_sensor_t *sensor = &handle->data.sensors[i];
+            ds18b20_err_t    one     = (ds18b20_err_t)ow_xfer(handle->priv.bus, ds18b20_rom(sensor),
+                                                              DS18B20_READ_PAD, NULL, 0U,
+                                                              handle->priv.pad,
+                                                              sizeof(handle->priv.pad));
 
             one = ds18b20_take(handle, sensor, one);
 
@@ -544,7 +548,7 @@ static ds18b20_err_t ds18b20_start(ds18b20_t *handle)
     ds18b20_err_t err  = DS18B20_ERR_BUSY;
     /* Tried once, with no wait, and held only to start: from then on the step
        keeps the others out. */
-    osal_err_t    lock = osal_mutex_lock(&handle->mutex, 0U);
+    osal_err_t    lock = osal_mutex_lock(&handle->priv.mutex, 0U);
 
     if (lock == OSAL_ERR_TIMEOUT)
     {
@@ -552,35 +556,36 @@ static ds18b20_err_t ds18b20_start(ds18b20_t *handle)
     }
     else if (lock != OSAL_ERR_NONE)
     {
-        err            = DS18B20_ERR_MUTEX;
-        handle->result = err;
+        err                 = DS18B20_ERR_MUTEX;
+        handle->data.result = err;
     }
     else
     {
         /* Another thread may have started one since the step was looked at. */
-        if (handle->step == (uint8_t)DS18B20_STEP_IDLE)
+        if (handle->priv.step == (uint8_t)DS18B20_STEP_IDLE)
         {
             err = ds18b20_plan(handle);
 
             if (err == DS18B20_ERR_NONE)
             {
                 /* With no ROM code it is for every sensor at once. */
-                err = (ds18b20_err_t)ow_xfer_nb(handle->bus, NULL, DS18B20_CONVERT, NULL, 0U, NULL, 0U);
+                err = (ds18b20_err_t)ow_xfer_nb(handle->priv.bus, NULL, DS18B20_CONVERT, NULL, 0U,
+                                                NULL, 0U);
             }
 
             if (err == DS18B20_ERR_NONE)
             {
-                handle->step = (uint8_t)DS18B20_STEP_CONVERT;
+                handle->priv.step = (uint8_t)DS18B20_STEP_CONVERT;
             }
             else
             {
                 ds18b20_fail_all(handle, err);
             }
 
-            handle->result = err;
+            handle->data.result = err;
         }
 
-        osal_mutex_unlock(&handle->mutex);
+        osal_mutex_unlock(&handle->priv.mutex);
     }
 
     return err;
@@ -596,22 +601,22 @@ static void ds18b20_step(ds18b20_t *handle)
 {
     ds18b20_err_t err;
 
-    switch ((ds18b20_step_t)handle->step)
+    switch ((ds18b20_step_t)handle->priv.step)
     {
         case DS18B20_STEP_CONVERT:
-            err = (ds18b20_err_t)ow_process(handle->bus);
+            err = (ds18b20_err_t)ow_process(handle->priv.bus);
 
             if (err == DS18B20_ERR_NONE)
             {
-                handle->start = HAL_GetTick();
-                handle->at    = 0U;
-                handle->step  = (uint8_t)DS18B20_STEP_ASK;
+                handle->priv.start = HAL_GetTick();
+                handle->priv.at    = 0U;
+                handle->priv.step  = (uint8_t)DS18B20_STEP_ASK;
             }
             else if (err != DS18B20_ERR_BUSY)
             {
                 ds18b20_fail_all(handle, err);
-                handle->result = err;
-                handle->step   = (uint8_t)DS18B20_STEP_IDLE;
+                handle->data.result = err;
+                handle->priv.step   = (uint8_t)DS18B20_STEP_IDLE;
             }
             else
             {
@@ -624,7 +629,7 @@ static void ds18b20_step(ds18b20_t *handle)
             break;
 
         case DS18B20_STEP_READ:
-            err = (ds18b20_err_t)ow_process(handle->bus);
+            err = (ds18b20_err_t)ow_process(handle->priv.bus);
 
             if (err != DS18B20_ERR_BUSY)
             {
@@ -648,17 +653,18 @@ static void ds18b20_step(ds18b20_t *handle)
  */
 static ds18b20_err_t ds18b20_plan(ds18b20_t *handle)
 {
-    handle->bits = DS18B20_BITS_MIN;
+    handle->priv.bits = DS18B20_BITS_MIN;
 
-    for (size_t i = 0U; i < handle->count; i++)
+    for (size_t i = 0U; i < handle->data.count; i++)
     {
         /* One that has never answered may have any resolution. */
-        uint8_t bits = (handle->sensors[i].bits != 0U) ? handle->sensors[i].bits : DS18B20_BITS_MAX;
+        uint8_t bits = (handle->data.sensors[i].bits != 0U) ? handle->data.sensors[i].bits
+                                                            : DS18B20_BITS_MAX;
 
-        handle->bits = (bits > handle->bits) ? bits : handle->bits;
+        handle->priv.bits = (bits > handle->priv.bits) ? bits : handle->priv.bits;
     }
 
-    return (handle->count > 0U) ? DS18B20_ERR_NONE : DS18B20_ERR_NO_DEVICE;
+    return (handle->data.count > 0U) ? DS18B20_ERR_NONE : DS18B20_ERR_NO_DEVICE;
 }
 
 /*****************************************************************************************************/
@@ -670,7 +676,7 @@ static ds18b20_err_t ds18b20_plan(ds18b20_t *handle)
  */
 static uint32_t ds18b20_convert_ms(const ds18b20_t *handle)
 {
-    return DS18B20_CONVERT_MS >> (DS18B20_BITS_MAX - handle->bits);
+    return DS18B20_CONVERT_MS >> (DS18B20_BITS_MAX - handle->priv.bits);
 }
 
 /*****************************************************************************************************/
@@ -695,8 +701,8 @@ static const ow_rom_t *ds18b20_rom(const ds18b20_sensor_t *sensor)
  */
 static ds18b20_err_t ds18b20_read_pad(ds18b20_t *handle, const ds18b20_sensor_t *sensor)
 {
-    ds18b20_err_t err = (ds18b20_err_t)ow_xfer(handle->bus, ds18b20_rom(sensor), DS18B20_READ_PAD, NULL, 0U,
-                                               handle->pad, sizeof(handle->pad));
+    ds18b20_err_t err = (ds18b20_err_t)ow_xfer(handle->priv.bus, ds18b20_rom(sensor), DS18B20_READ_PAD,
+                                               NULL, 0U, handle->priv.pad, sizeof(handle->priv.pad));
 
     return (err == DS18B20_ERR_NONE) ? ds18b20_check_pad(handle) : err;
 }
@@ -710,10 +716,10 @@ static ds18b20_err_t ds18b20_read_pad(ds18b20_t *handle, const ds18b20_sensor_t 
  */
 static ds18b20_err_t ds18b20_check_pad(const ds18b20_t *handle)
 {
-    const uint8_t *pad = handle->pad;
+    const uint8_t *pad = handle->priv.pad;
     ds18b20_err_t err  = DS18B20_ERR_NONE;
 
-    if (ow_crc8(pad, sizeof(handle->pad)) != 0U)
+    if (ow_crc8(pad, sizeof(handle->priv.pad)) != 0U)
     {
         /* Another device may have answered the reset. When this one did not
            speak, the line stayed high. */
@@ -733,7 +739,8 @@ static ds18b20_err_t ds18b20_check_pad(const ds18b20_t *handle)
  */
 static uint8_t ds18b20_pad_bits(const ds18b20_t *handle)
 {
-    return (uint8_t)(DS18B20_BITS_MIN + ((handle->pad[DS18B20_PAD_CONFIG] >> DS18B20_CONFIG_SHIFT) & 3U));
+    return (uint8_t)(DS18B20_BITS_MIN +
+                     ((handle->priv.pad[DS18B20_PAD_CONFIG] >> DS18B20_CONFIG_SHIFT) & 3U));
 }
 
 /*****************************************************************************************************/
@@ -754,13 +761,14 @@ static ds18b20_err_t ds18b20_take(ds18b20_t *handle, ds18b20_sensor_t *sensor, d
 
     if (err == DS18B20_ERR_NONE)
     {
-        uint32_t raw = handle->pad[DS18B20_PAD_TEMP_LOW] |
-                       ((uint32_t)handle->pad[DS18B20_PAD_TEMP_HIGH] << 8U);
+        uint32_t raw = handle->priv.pad[DS18B20_PAD_TEMP_LOW] |
+                       ((uint32_t)handle->priv.pad[DS18B20_PAD_TEMP_HIGH] << 8U);
 
         sensor->bits = ds18b20_pad_bits(handle);
 
-        if ((sensor->bits > handle->bits) ||
-            ((raw == DS18B20_POWER_UP_TEMP) && (handle->pad[DS18B20_PAD_REST] == DS18B20_POWER_UP_REST)))
+        if ((sensor->bits > handle->priv.bits) ||
+            ((raw == DS18B20_POWER_UP_TEMP) &&
+             (handle->priv.pad[DS18B20_PAD_REST] == DS18B20_POWER_UP_REST)))
         {
             /* It started anew on the way. Either it has forgotten its
                resolution, and the wait was too short for the one it has now, or
@@ -792,9 +800,9 @@ static ds18b20_err_t ds18b20_take(ds18b20_t *handle, ds18b20_sensor_t *sensor, d
  */
 static void ds18b20_fail_all(ds18b20_t *handle, ds18b20_err_t err)
 {
-    for (size_t i = 0U; i < handle->count; i++)
+    for (size_t i = 0U; i < handle->data.count; i++)
     {
-        handle->sensors[i].err = err;
+        handle->data.sensors[i].err = err;
     }
 }
 
@@ -806,19 +814,19 @@ static void ds18b20_fail_all(ds18b20_t *handle, ds18b20_err_t err)
  */
 static void ds18b20_ask(ds18b20_t *handle)
 {
-    uint32_t gone = HAL_GetTick() - handle->start;
+    uint32_t gone = HAL_GetTick() - handle->priv.start;
     uint32_t need = ds18b20_convert_ms(handle);
 
     /* More and not equal: the first tick may have come right after the start. */
     if (gone > need)
     {
-        ds18b20_err_t err = (ds18b20_err_t)ow_xfer_nb(handle->bus, ds18b20_rom(&handle->sensors[handle->at]),
-                                                      DS18B20_READ_PAD, NULL, 0U, handle->pad,
-                                                      sizeof(handle->pad));
+        const ow_rom_t *rom = ds18b20_rom(&handle->data.sensors[handle->priv.at]);
+        ds18b20_err_t  err  = (ds18b20_err_t)ow_xfer_nb(handle->priv.bus, rom, DS18B20_READ_PAD, NULL, 0U,
+                                                        handle->priv.pad, sizeof(handle->priv.pad));
 
         if (err == DS18B20_ERR_NONE)
         {
-            handle->step = (uint8_t)DS18B20_STEP_READ;
+            handle->priv.step = (uint8_t)DS18B20_STEP_READ;
         }
         else if ((err != DS18B20_ERR_BUSY) || (gone > (need + DS18B20_BUS_MS)))
         {
@@ -844,17 +852,18 @@ static void ds18b20_next(ds18b20_t *handle, ds18b20_err_t err)
     {
         /* The bus was free, so the next sensor has all of DS18B20_BUS_MS again
            to wait for it. Counted as if its conversion ended just now. */
-        handle->start = HAL_GetTick() - ds18b20_convert_ms(handle) - 1U;
+        handle->priv.start = HAL_GetTick() - ds18b20_convert_ms(handle) - 1U;
     }
 
-    err = ds18b20_take(handle, &handle->sensors[handle->at], err);
+    err = ds18b20_take(handle, &handle->data.sensors[handle->priv.at], err);
 
     /* It ends with the error of the first sensor that failed. */
-    if (handle->result == DS18B20_ERR_NONE)
+    if (handle->data.result == DS18B20_ERR_NONE)
     {
-        handle->result = err;
+        handle->data.result = err;
     }
 
-    handle->at++;
-    handle->step = (uint8_t)((handle->at < handle->count) ? DS18B20_STEP_ASK : DS18B20_STEP_IDLE);
+    handle->priv.at++;
+    handle->priv.step = (uint8_t)((handle->priv.at < handle->data.count) ? DS18B20_STEP_ASK
+                                                                       : DS18B20_STEP_IDLE);
 }

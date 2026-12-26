@@ -26,6 +26,8 @@ version 2".
   short for one that was set up elsewhere.
 - The bus is your own `ow_t`, so other 1-Wire devices may share it.
 - Temperatures are rounded to the nearest hundredth. They were cut off.
+- **What the handle holds is in groups**: the sensors and their number in `data`, so
+  `thermo.data.count`, and what the library keeps for itself in `priv`.
 - The licence is Apache 2.0. It was GPL or commercial.
 - **The `CMakeLists.txt` at the top is for your project only**, an INTERFACE
   target like the one libnima writes, so `add_subdirectory()` and one
