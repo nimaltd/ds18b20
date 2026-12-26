@@ -42,6 +42,8 @@ version 2".
 - Any number of threads may measure, with FreeRTOS or ThreadX, through
   [osal](https://github.com/nimaltd/osal).
 - Unit tests over made up sensors, with CI on every commit.
+- The build stops with a message when the project still has an ow whose
+  `ow_process()` returns a `bool`. It compiled, and every measurement failed.
 - `libnima.yml`, so [libNIMA](https://github.com/nimaltd/libNIMA) can install it.
 
 ### Removed

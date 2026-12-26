@@ -72,7 +72,7 @@ Only the files the library needs are copied into your project, and the zip is le
 
 ### Updating, and pinning a version
 
-Run the same command again, and the code is replaced. ow and osal are updated only when ds18b20 needs a newer one, and your setting in `osal_config.h` is kept.
+Run the same command again, and the code is replaced. ow and osal are updated only when ds18b20 needs a newer one, and your setting in `osal_config.h` is kept. If the build then stops with "ow is older than this ds18b20", update that one too: `libnima nimaltd/one-wire`.
 
 By default you get the newest code on `main`. To hold a project on one version, add `--ref` with a commit:
 

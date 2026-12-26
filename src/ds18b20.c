@@ -76,6 +76,11 @@
    milliseconds. */
 #define DS18B20_BUS_MS          1000U
 
+/* ow_process() once returned a bool, under the version ow still has. Taken for an
+   ow_err_t, its true for "still running" is an error, so an old ow.h stops here. */
+_Static_assert(_Generic(ow_process((ow_t *)NULL), bool: 0, default: 1),
+               "ow is older than this ds18b20: update it from nimaltd/one-wire");
+
 /*
  * ****************************************************************************************************
  * Types

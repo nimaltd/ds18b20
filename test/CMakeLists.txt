@@ -27,7 +27,7 @@ target_link_libraries(test_ds18b20 PRIVATE ds18b20 unity)
 target_include_directories(test_ds18b20 PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/stub)
 
 if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
-    set(DS18B20_WARNINGS -Wall -Wextra -Wpedantic -Werror -Wundef)
+    set(DS18B20_WARNINGS -Wall -Wextra -Wpedantic -Werror -Wundef -Wformat -Wformat-security)
     target_compile_options(ds18b20 PRIVATE ${DS18B20_WARNINGS})
     target_compile_options(test_ds18b20 PRIVATE ${DS18B20_WARNINGS})
 endif()
